@@ -84,6 +84,9 @@ const ALLOWED_ACTIONS = new Set([
   "remove-note"
 ]);
 
+// Wait for Ulysses to confirm every action, so a launched URL isn't reported as success
+for (const action of ALLOWED_ACTIONS) CALLBACK_ACTIONS.add(action);
+
 // Rate limiting state (simple in-memory rate limiter)
 const rateLimitState = new Map<string, { count: number; resetTime: number }>();
 const RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
@@ -294,7 +297,7 @@ async function waitForCallback(callbackId: string): Promise<any> {
       }
       reject(new McpError(
         ErrorCode.InternalError,
-        `Callback timeout for action: ${callbackId.split('-')[0]}. The helper app may not be running or Ulysses may not have responded.\n\nTroubleshooting:\n1. Ensure Ulysses is installed and running\n2. Ensure the helper app is running (check /tmp/ulysses-mcp-helper.pid)\n3. Check that Ulysses has permission to access x-callback-url\n4. Try running: npm run build-helper to rebuild the helper app`
+        `Callback timeout for action: ${callbackId.split('-')[0]}. The helper app may not be running or Ulysses may not have responded. The change may still have happened: check Ulysses before retrying.\n\nTroubleshooting:\n1. Ensure Ulysses is installed and running\n2. Ensure the helper app is running (check /tmp/ulysses-mcp-helper.pid)\n3. Check that Ulysses has permission to access x-callback-url\n4. Try running: npm run build-helper to rebuild the helper app`
       ));
     }, CALLBACK_TIMEOUT_MS);
     
@@ -372,6 +375,7 @@ async function executeUlyssesCommand(
     // Create callback and wait for response via file-based IPC
     const callbackId = `${action}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     callbackPromise = waitForCallback(callbackId);
+    callbackPromise.catch(() => {}); // if `open` fails, the later timeout must not crash the server
     
     const successUrl = encodeParam(`ulysses-mcp-callback://x-success?callbackId=${callbackId}`);
     const errorUrl = encodeParam(`ulysses-mcp-callback://x-error?callbackId=${callbackId}`);
